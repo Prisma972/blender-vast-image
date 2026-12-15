@@ -1,26 +1,39 @@
-# Essai image Blender préinstallée — Évolution animale
+# Essais de démarrage Blender — Évolution animale
 
-## Candidat choisi
+## Scène
 
-`Evolution animale/05-pieuvre/V2/rebuild-Astra63/Pieuvre-V2-ASTRA63.blend` est le meilleur test de démarrage : cette scène autonome a déjà été rendue sur Vast.ai, avec une référence de 1 584 images en 377 s et 34 min de location totale. Le poisson V4 n'est pas retenu pour ce test : son ETAT demande de lancer `ANIMER.py` après ouverture, donc ce n'est pas le meilleur `.blend` autonome pour valider l'image cloud.
+`Evolution animale/05-pieuvre/V2/rebuild-Astra63/Pieuvre-V2-ASTRA63.blend` est autonome et a déjà été rendu sur Vast.ai. Il contient 1 584 images 1080×1920, Cycles GPU, OptiX, 8 samples, 2 rebonds et aucun fichier externe non embarqué. Le poisson V4 est écarté ici, car son ETAT demande d'exécuter `ANIMER.py` après ouverture.
 
-## Contrôle local effectué
+## Variantes publiées et taille
 
-Blender 5.3.0 ouvre le `.blend` Astra63 en arrière-plan. La sonde lit une scène Cycles GPU, 1080×1920, 30 i/s, 8 samples, 2 rebonds, sans flou, images 1–1584; aucune image externe non embarquée n'est détectée. La première tentative de sonde utilisait `Action.fcurves`, qui n'existe plus dans l'API Blender 5.3; la sonde corrigée s'est exécutée sans erreur.
+- `ghcr.io/prisma972/blender-vast:5.3.0-cuda12.4` étend `vastai/base-image:cuda-12.4.1-auto`.
+- Le manifeste GHCR fait 6,13 Go compressés; comparaison de digests : 33/33 couches Vast identiques et environ 0,50 Go de delta applicatif.
+- `Dockerfile` installe déjà Blender/FFmpeg et les dépendances en nettoyant les caches apt et l'archive dans les mêmes couches.
+- Une variante basée sur `nvidia/cuda:12.4.1-runtime-ubuntu22.04` est en préparation sous `Dockerfile.cuda-runtime`; elle doit être construite et testée avant toute décision.
 
-## Essai cloud préparé
+La taille totale du manifeste ne prouve pas que l'hôte a transféré toutes les couches. Vast dit que les couches des bases communes sont souvent pré-cachées; ce cache varie par hôte.
 
-- Le workflow GitHub Actions de ce dossier publie `ghcr.io/prisma972/blender-vast:5.3.0-cuda12.4`; après le premier build, ouvrir le pull anonyme GHCR pour Vast.
-- Faire un rendu de fumée à 9 images espacées (`--pas 180`) du `.blend` Astra63. Cela vérifie le pull, l'accès SSH, FFmpeg/Blender, le `.blend`, OptiX/Cycles, l'encodage MP4, le rapatriement et la destruction, sans relancer les 1 584 images.
-- Fixer `--max-heures 0.5` et `--max-prix 0.60`: garde-fou distant de 30 min et plafond théorique de location de 0,30 $, hors bande passante. Ce plafond est une limite, pas le coût prévu; obtenir le prix de l'offre juste avant la location.
-- Comparer la durée jusqu'à Blender prêt avec la référence non préinstallée; conserver `chronometrage-cloud.json`, contrôler la vidéo, puis vérifier `rendu_cloud.py etat` = `Machines : 0`.
+## Mesures du 15/12/2026
 
-L'estimation actuelle de 5 min pour l'image préinstallée est toujours une hypothèse. Aucun test cloud, build d'image ou coût n'a été déclenché dans cette préparation.
+Les deux locations réussies ont choisi une offre RTX 4090 Vietnam annoncée à 900,8 Mbps descendant / 896,2 Mbps montant, sous le plafond de 0,60 $/h. Chaque smoke test a rendu 9 images espacées, encodé en H.264 puis détruit l'instance.
 
-## Mesures ajoutées au lanceur
+| Chemin | Location → running | running → SSH | Transfert scene/scripts | Vérification/installation | Location → Blender prêt | Total location | Calcul+encodage |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Image Vast préinstallée | 130,5 s | 12,8 s | 33,1 s | 5,2 s | 181,6 s | 246,0 s | 17 s |
+| Image CUDA habituelle + installation | 34,2 s | 5,1 s | 31,2 s | 70,5 s | 141,0 s | 229,9 s | 17 s |
 
-`rendu_cloud.py` sépare maintenant le délai jusqu'à l'état `running`, celui entre `running` et SSH, et le délai total entre location et Blender prêt. Ça permettra de distinguer pull/démarrage, connexion SSH, transfert et vérification de Blender au prochain essai.
+Sur cet échantillon, le flux habituel est 40,6 s plus rapide jusqu'à Blender prêt. L'image préinstallée ne devient donc pas le défaut. Le rapport complet est dans chaque `chronometrage-cloud.json`. Les deux MP4 contiennent bien 9 images en 1080×1920. NVENC est indisponible sur l'hôte; l'encodage est passé par libx264.
 
-## Blocages de l'environnement
+Le premier essai de l'image Vast (instance `66046563`, Afrique du Sud) est resté en `loading`; il a été arrêté puis détruit. Il n'a pas rendu. Cette première offre n'enregistrait pas ses débits réseau; pas de comparaison possible sur cet essai.
 
-Docker Desktop/CLI n'est pas installé. GitHub CLI est présent, mais son compte configuré a un jeton invalide et la résolution DNS de `api.github.com` échoue depuis cette session. Aucun dépôt ou registre n'a donc été créé/poussé et l'image ne peut pas encore être construite ou publiée depuis ce poste.
+## Instrumentation
+
+`rendu_cloud.py offres --inet-down-min 800` prévisualise les offres et affiche les débits annoncés. `rendre` journalise maintenant ces débits, l'image, les temps jusqu'à `running`/SSH/Blender prêt et les erreurs de démarrage. `--demarrage-timeout-min` permet d'arrêter et détruire une instance qui reste bloquée avant SSH. Les valeurs par défaut de filtre réseau demeurent 200/100 Mbps.
+
+## Prochaines validations
+
+1. Construire/publier le tag CUDA runtime depuis `Dockerfile.cuda-runtime`.
+2. Smoke test à 9 images avec `--inet-down-min 800 --demarrage-timeout-min 8 --max-heures 0.5 --max-prix 0.60`.
+3. Comparer le délai réel jusqu'à Blender prêt et le coût estimé. Ne changer le défaut qu'après une mesure répétée.
+
+Le dépôt [Prisma972/blender-vast-image](https://github.com/Prisma972/blender-vast-image) est public temporairement pour ces essais; il ne contient que le Dockerfile, le workflow et cette documentation. Docker Desktop/CLI est absent du PC principal; `pc2` ne résout toujours pas son nom SSH. Les builds sont donc faits via GitHub Actions.

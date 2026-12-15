@@ -5,6 +5,7 @@ on:
     branches: [main]
     paths:
       - Dockerfile
+      - Dockerfile.cuda-runtime
       - .github/workflows/publish-image.yml
   workflow_dispatch:
 
@@ -42,5 +43,15 @@ jobs:
           tags: |
             ghcr.io/prisma972/blender-vast:5.3.0-cuda12.4
             ghcr.io/prisma972/blender-vast:latest
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+      - name: Build and publish NVIDIA CUDA runtime variant
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.cuda-runtime
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/prisma972/blender-vast:cuda-runtime-5.3.0
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
